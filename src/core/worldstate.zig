@@ -1,5 +1,7 @@
 const std = @import("std");
 
+pub const fissures_url = "https://api.warframestat.us/pc/fissures";
+
 pub const Fissure = struct {
     id: []const u8,
     node: []const u8,
@@ -19,7 +21,37 @@ pub fn parseFissures(
 ) !std.json.Parsed([]const Fissure) {
     return std.json.parseFromSlice([]const Fissure, allocator, json_bytes, .{
         .ignore_unknown_fields = true,
+        .allocate = .alloc_always,
     });
+}
+
+pub fn fetchFissures(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+) !std.json.Parsed([]const Fissure) {
+    var client: std.http.Client = .{
+        .allocator = allocator,
+        .io = io,
+    };
+    defer client.deinit();
+
+    var body: std.Io.Writer.Allocating = .init(allocator);
+    defer body.deinit();
+
+    const response = try client.fetch(.{
+        .location = .{ .url = fissures_url },
+        .method = .GET,
+        .response_writer = &body.writer,
+        .extra_headers = &.{
+            .{ .name = "User-Agent", .value = "ayatan/0.1.0" },
+        },
+    });
+
+    if (response.status != .ok) {
+        return error.HttpRequestFailed;
+    }
+
+    return parseFissures(allocator, body.written());
 }
 
 test "parseFissures decodes sample payload and ignores unknown fields" {
